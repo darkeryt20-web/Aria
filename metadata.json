@@ -1,0 +1,6 @@
+{
+  "name": "TunnelBridge — Web & PC Tunnel Console",
+  "description": "Private personal AI assistant powered by Gemini function calling that controls a local Windows PC music executor over Cloudflare Quick Tunnel and Socket.io.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,17 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+pc-agent/runtime/
+pc-agent/cache/
+pc-agent/data/
+pc-agent/downloads/
+pc-agent/backups/
+runtime/
+electron/node_modules/
+electron/dist/
+

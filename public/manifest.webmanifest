@@ -1,0 +1,17 @@
+{
+  "name": "Aria • Personal AI",
+  "short_name": "Aria",
+  "description": "Private personal AI assistant connected to your Windows PC over Cloudflare Tunnel and Socket.io.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#090E1A",
+  "theme_color": "#090E1A",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

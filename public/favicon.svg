@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="16" fill="#090E1A" />
+  <rect x="2" y="2" width="60" height="60" rx="14" stroke="#1E293B" stroke-width="2" />
+  <path
+    d="M32 14L17 48H24.2L27.5 40H36.5L39.8 48H47L32 14ZM29.8 34L32 28.4L34.2 34H29.8Z"
+    fill="url(#ariaGrad)"
+  />
+  <circle cx="48" cy="17" r="4" fill="#10B981" />
+  <defs>
+    <linearGradient id="ariaGrad" x1="17" y1="14" x2="47" y2="48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#38BDF8" />
+      <stop offset="1" stop-color="#10B981" />
+    </linearGradient>
+  </defs>
+</svg>
