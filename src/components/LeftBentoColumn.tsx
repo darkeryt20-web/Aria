@@ -43,6 +43,7 @@ import type {
   ChatImageAttachment,
   ChatSession,
   ConnectionStatus,
+  DiscordBatchStatus,
   ImportPreviewData,
   MiniDbData,
   PcPlaybackState,
@@ -89,6 +90,8 @@ interface LeftBentoColumnProps {
   onOpenPcControls?: () => void;
   scheduledPower?: ScheduledPowerAction | null;
   onCancelScheduledPower?: () => void;
+  discordBatch?: DiscordBatchStatus | null;
+  onCancelDiscordBatch?: () => void;
   onConfirmPendingAction?: (msgId: string, action: PendingConfirmationAction) => void;
   onCancelPendingAction?: (msgId: string, action: PendingConfirmationAction) => void;
   miniDb: MiniDbData;
@@ -193,6 +196,8 @@ export function LeftBentoColumn({
   onOpenPcControls,
   scheduledPower = null,
   onCancelScheduledPower,
+  discordBatch = null,
+  onCancelDiscordBatch,
   onConfirmPendingAction,
   onCancelPendingAction,
   miniDb,
@@ -255,6 +260,7 @@ export function LeftBentoColumn({
   const [voicePopoverOpen, setVoicePopoverOpen] = useState(false);
   const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
   const [powerTick, setPowerTick] = useState(0);
+  const [batchTick, setBatchTick] = useState(0);
   const [voiceMenuPos, setVoiceMenuPos] = useState<VoiceMenuPosition>({
     top: 72,
     left: 16,
@@ -273,6 +279,18 @@ export function LeftBentoColumn({
     return () => window.clearInterval(id);
   }, [scheduledPower]);
   void powerTick;
+
+  useEffect(() => {
+    if (!discordBatch?.active || !discordBatch.nextSendAt) return;
+    const id = window.setInterval(() => setBatchTick((t) => t + 1), 200);
+    return () => window.clearInterval(id);
+  }, [discordBatch?.active, discordBatch?.nextSendAt]);
+  void batchTick;
+
+  const discordBatchNextSec =
+    discordBatch?.active && discordBatch.nextSendAt
+      ? Math.max(0, (discordBatch.nextSendAt - Date.now()) / 1000)
+      : null;
 
   const powerRemainingSec = scheduledPower
     ? Math.max(
@@ -828,6 +846,61 @@ export function LeftBentoColumn({
                 className="shrink-0 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[10.5px] font-semibold text-white hover:bg-white/20 cursor-pointer"
               >
                 Cancel
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Live Discord Multi-Message Safety Queue Progress */}
+        {discordBatch && (
+          <div
+            className={`flex items-center justify-between gap-2 border-b px-3.5 py-1.5 text-[11px] backdrop-blur-md transition-colors ${
+              discordBatch.state === 'rate_limited' || discordBatch.state === 'error'
+                ? 'border-amber-400/25 bg-amber-500/12 text-amber-100'
+                : discordBatch.state === 'completed'
+                  ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-100'
+                  : 'border-indigo-400/25 bg-indigo-500/12 text-indigo-100'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-1.5">
+              {discordBatch.active ? (
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-indigo-300" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-300" aria-hidden="true" />
+              )}
+              <span className="truncate">
+                {discordBatch.active && discordBatch.state === 'waiting' && discordBatchNextSec !== null ? (
+                  <>
+                    Sending{' '}
+                    <span className="font-mono font-semibold tabular-nums">
+                      {discordBatch.currentIndex}/{discordBatch.total}
+                    </span>
+                    {discordBatch.currentRecipient ? ` (${discordBatch.currentRecipient})` : ''} — next in{' '}
+                    <span className="font-mono font-semibold tabular-nums">
+                      {discordBatchNextSec.toFixed(1)}s
+                    </span>
+                    ...
+                  </>
+                ) : discordBatch.active ? (
+                  <>
+                    Sending{' '}
+                    <span className="font-mono font-semibold tabular-nums">
+                      {discordBatch.currentIndex}/{discordBatch.total}
+                    </span>
+                    {discordBatch.currentRecipient ? ` to ${discordBatch.currentRecipient}` : ''}...
+                  </>
+                ) : (
+                  discordBatch.note || discordBatch.error || 'Discord batch updated.'
+                )}
+              </span>
+            </div>
+            {discordBatch.active && onCancelDiscordBatch && (
+              <button
+                type="button"
+                onClick={onCancelDiscordBatch}
+                className="shrink-0 rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[10.5px] font-semibold text-white hover:bg-white/20 cursor-pointer"
+              >
+                Stop Batch
               </button>
             )}
           </div>

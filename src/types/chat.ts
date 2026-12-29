@@ -421,6 +421,32 @@ export interface PcPlaybackState {
   logs: PcLogEntry[];
   cloudflaredLogs?: string[];
   scheduledPower?: ScheduledPowerAction | null;
+  discordBatch?: DiscordBatchStatus | null;
+}
+
+export type DiscordBatchState =
+  | 'idle'
+  | 'waiting'
+  | 'sending'
+  | 'completed'
+  | 'cancelled'
+  | 'rate_limited'
+  | 'error';
+
+export interface DiscordBatchStatus {
+  active: boolean;
+  batchId: string;
+  state: DiscordBatchState;
+  total: number;
+  sentCount: number;
+  failedCount: number;
+  currentIndex: number;
+  currentRecipient: string | null;
+  nextSendAt: number | null;
+  nextDelayMs: number | null;
+  note?: string | null;
+  error?: string | null;
+  updatedAt: string;
 }
 
 export type PcPowerActionType = 'lock' | 'sleep' | 'restart' | 'shutdown';

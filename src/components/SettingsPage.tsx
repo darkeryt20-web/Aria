@@ -1528,7 +1528,7 @@ export function SettingsPage(props: SettingsPageProps) {
                               className={`h-3 w-3 ${isCheckingGithubUpdate ? 'animate-spin' : ''}`}
                               aria-hidden="true"
                             />
-                            <span>{isCheckingGithubUpdate ? 'Checking...' : 'Check for Updates'}</span>
+                            <span>{isCheckingGithubUpdate ? 'Checking...' : 'Check Update'}</span>
                           </button>
                         )}
                         {showApplyButton && (
@@ -1648,7 +1648,14 @@ export function SettingsPage(props: SettingsPageProps) {
                   </div>
                 )}
 
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                {(() => {
+                  const canShowGithubUpload = !isDesktop && !isDesktopLocalMode && Boolean(onPushToGithub);
+                  return (
+                    <div
+                      className={`grid grid-cols-1 gap-2.5 sm:grid-cols-2 ${
+                        canShowGithubUpload ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
+                      }`}
+                    >
                   <button
                     type="button"
                     onClick={() => void onDownloadAgentZip()}
@@ -1708,7 +1715,7 @@ export function SettingsPage(props: SettingsPageProps) {
                     )}
                   </button>
 
-                  {onPushToGithub && (
+                  {!isDesktop && !isDesktopLocalMode && onPushToGithub && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1726,8 +1733,10 @@ export function SettingsPage(props: SettingsPageProps) {
                     </button>
                   )}
                 </div>
+                  );
+                })()}
 
-                {githubUploadOpen && (
+                {githubUploadOpen && !isDesktop && !isDesktopLocalMode && (
                   <div
                     role="dialog"
                     aria-modal="true"

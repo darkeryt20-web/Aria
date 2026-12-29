@@ -98,6 +98,7 @@ import type {
   ChatSession,
   CommandLogDetail,
   ConnectionStatus,
+  DiscordBatchStatus,
   DiscordDiagnosticsResult,
   DiscordDmEvent,
   GeneratedImageCard,
@@ -432,6 +433,7 @@ function mapToolToCommand(
           target: typeof args.target === 'string' ? args.target : undefined,
           targets: Array.isArray(args.targets) ? args.targets : undefined,
           message: typeof args.message === 'string' ? args.message : '',
+          messages: Array.isArray(args.messages) ? args.messages : undefined,
           replyToLast: Boolean(args.replyToLast),
           replyToUser: typeof args.replyToUser === 'string' ? args.replyToUser : undefined,
           quoteReply: args.quoteReply !== false,
@@ -1248,6 +1250,8 @@ export default function App() {
   );
   const [pcControlsOpen, setPcControlsOpen] = useState(false);
   const [scheduledPower, setScheduledPower] = useState<ScheduledPowerAction | null>(null);
+  const [discordBatch, setDiscordBatch] = useState<DiscordBatchStatus | null>(null);
+  const discordBatchDismissTimerRef = useRef<number | null>(null);
   const [storageHealth, setStorageHealth] = useState<StorageHealthInfo | null>(null);
   const [trainRecords, setTrainRecords] = useState<TrainDbRecord[]>([]);
   const [isLoadingTrainDb, setIsLoadingTrainDb] = useState(false);
@@ -2793,6 +2797,18 @@ export default function App() {
       if ('scheduledPower' in incoming) {
         setScheduledPower(incoming.scheduledPower ?? null);
       }
+      if ('discordBatch' in incoming) {
+        const nextBatch = incoming.discordBatch ?? null;
+        if (nextBatch && nextBatch.active) {
+          if (discordBatchDismissTimerRef.current) {
+            window.clearTimeout(discordBatchDismissTimerRef.current);
+            discordBatchDismissTimerRef.current = null;
+          }
+          setDiscordBatch(nextBatch);
+        } else if (!nextBatch) {
+          setDiscordBatch(null);
+        }
+      }
       prevStateRef.current = incoming.state;
 
       setPcState(incoming);
@@ -3356,6 +3372,25 @@ export default function App() {
       socket.on('discord_status', (st: DiscordListenerStatus) => {
         if (st && typeof st === 'object') {
           setDiscordStatusOverride(st);
+        }
+      });
+
+      socket.on('discord_batch_status', (batch: DiscordBatchStatus | null) => {
+        if (discordBatchDismissTimerRef.current) {
+          window.clearTimeout(discordBatchDismissTimerRef.current);
+          discordBatchDismissTimerRef.current = null;
+        }
+        if (!batch) {
+          setDiscordBatch(null);
+          return;
+        }
+        setDiscordBatch(batch);
+        if (!batch.active) {
+          discordBatchDismissTimerRef.current = window.setTimeout(() => {
+            setDiscordBatch((curr) =>
+              curr && curr.batchId === batch.batchId && !curr.active ? null : curr,
+            );
+          }, 5000);
         }
       });
 
@@ -7069,6 +7104,39 @@ export default function App() {
     };
   }, [callPcControlApi]);
 
+  const handleCancelDiscordBatch = useCallback(async () => {
+    let batchResult: { ok?: boolean; batch?: DiscordBatchStatus | null } | null =
+      null;
+    if (status === 'connected') {
+      const ack = await executePcCommand({ type: 'CANCEL_DISCORD_BATCH' }, 6000);
+      if (ack && typeof ack === 'object') {
+        batchResult = ack as { ok?: boolean; batch?: DiscordBatchStatus | null };
+      }
+    }
+    if (!batchResult || !batchResult.ok) {
+      const apiRes = await callPcControlApi<{
+        ok?: boolean;
+        batch?: DiscordBatchStatus | null;
+      }>('/api/discord/batch/cancel', {});
+      if (apiRes) batchResult = apiRes;
+    }
+    if (batchResult?.batch) {
+      const finishedBatch = batchResult.batch;
+      setDiscordBatch(finishedBatch);
+      if (discordBatchDismissTimerRef.current) {
+        window.clearTimeout(discordBatchDismissTimerRef.current);
+      }
+      discordBatchDismissTimerRef.current = window.setTimeout(() => {
+        setDiscordBatch((curr) =>
+          curr && curr.batchId === finishedBatch.batchId && !curr.active ? null : curr,
+        );
+      }, 4500);
+    } else {
+      setDiscordBatch(null);
+    }
+    showAgentToast('info', 'Stopped Discord message batch');
+  }, [callPcControlApi, executePcCommand, showAgentToast, status]);
+
   const handleConfirmPendingAction = useCallback(
     async (msgId: string, pending: PendingConfirmationAction) => {
       setActiveMessages((prev) =>
@@ -7873,6 +7941,7 @@ export default function App() {
   }, []);
 
   const handleCheckGithubPushAuth = useCallback(async () => {
+    if (isLocalPcAudioHost || Boolean(window.ariaDesktop?.isDesktop)) return;
     try {
       const resp = await fetch(resolveServerApiUrl('/api/sync/github-status'));
       if (!resp.ok) return;
@@ -7883,7 +7952,7 @@ export default function App() {
     } catch {
       // Non-fatal readiness check
     }
-  }, [resolveServerApiUrl]);
+  }, [isLocalPcAudioHost, resolveServerApiUrl]);
 
   const handlePushToGithub = useCallback(
     async (opts: {
@@ -7891,6 +7960,17 @@ export default function App() {
       commitMessage: string;
       scope: GithubPushScope;
     }): Promise<GithubPushResult | null> => {
+      if (isLocalPcAudioHost || Boolean(window.ariaDesktop?.isDesktop)) {
+        return {
+          ok: false,
+          repo: 'darkeryt20-web/Aria',
+          branch: opts.branch,
+          scope: opts.scope,
+          filesChanged: 0,
+          filesStaged: 0,
+          message: 'GitHub upload is available only in the Web UI.',
+        };
+      }
       setIsPushingToGithub(true);
       setGithubPushStage('preparing');
       setGithubPushStageMessage('Preparing files...');
@@ -8014,7 +8094,7 @@ export default function App() {
         setIsPushingToGithub(false);
       }
     },
-    [resolveServerApiUrl, showAgentToast],
+    [isLocalPcAudioHost, resolveServerApiUrl, showAgentToast],
   );
 
   const handleToggleWakeWord = useCallback(
@@ -8521,8 +8601,16 @@ export default function App() {
           githubPushStageMessage={githubPushStageMessage}
           githubPushResult={githubPushResult}
           isPushingToGithub={isPushingToGithub}
-          onCheckGithubPushAuth={handleCheckGithubPushAuth}
-          onPushToGithub={handlePushToGithub}
+          onCheckGithubPushAuth={
+            !isLocalPcAudioHost && !Boolean(window.ariaDesktop?.isDesktop)
+              ? handleCheckGithubPushAuth
+              : undefined
+          }
+          onPushToGithub={
+            !isLocalPcAudioHost && !Boolean(window.ariaDesktop?.isDesktop)
+              ? handlePushToGithub
+              : undefined
+          }
           onResetGithubPushState={handleResetGithubPushState}
           pcLogs={pcState.logs}
           cacheStats={pcState.cacheStats}
@@ -8744,6 +8832,8 @@ export default function App() {
                 onOpenPcControls={() => setPcControlsOpen(true)}
                 scheduledPower={scheduledPower}
                 onCancelScheduledPower={() => void handlePcCancelPower()}
+                discordBatch={discordBatch}
+                onCancelDiscordBatch={() => void handleCancelDiscordBatch()}
                 onConfirmPendingAction={(msgId, action) =>
                   void handleConfirmPendingAction(msgId, action)
                 }
