@@ -34,10 +34,7 @@ export interface AppSettingsRecord {
   lastBootGreetingLine: string;
   lastBootSessionGreeted: string;
   agentPort: number;
-  autoModelRouting?: boolean;
-  manualModelOverride?: string;
   defaultProjectsDir?: string;
-  allowPaidModels?: boolean;
   autoCheckGithubUpdates?: boolean;
   updatedAt: string;
 }
@@ -79,10 +76,7 @@ export const DEFAULT_APP_SETTINGS: AppSettingsRecord = {
   lastBootGreetingLine: '',
   lastBootSessionGreeted: '',
   agentPort: 3001,
-  autoModelRouting: true,
-  manualModelOverride: 'auto',
   defaultProjectsDir: '',
-  allowPaidModels: false,
   autoCheckGithubUpdates: true,
   updatedAt: '',
 };

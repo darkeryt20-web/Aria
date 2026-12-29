@@ -1032,23 +1032,6 @@ export function LeftBentoColumn({
                         </span>
                       </>
                     )}
-                    {!isUser && msg.modelRoute && (
-                      <span
-                        title={msg.modelRoute.reason || msg.modelRoute.preferredModel}
-                        className={`ml-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9.5px] font-medium whitespace-nowrap ${
-                          msg.modelRoute.escalated
-                            ? 'border-amber-400/40 bg-amber-500/15 text-amber-200'
-                            : msg.modelRoute.tier === 'carbon'
-                              ? 'border-violet-400/40 bg-violet-500/15 text-violet-200'
-                              : msg.modelRoute.tier === 'neon'
-                                ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-200'
-                                : 'border-sky-400/30 bg-sky-500/10 text-sky-200'
-                        }`}
-                      >
-                        <Sparkles className="h-2.5 w-2.5" aria-hidden="true" />
-                        <span>{msg.modelRoute.badgeLabel}</span>
-                      </span>
-                    )}
                   </div>
 
                   {isUser && msg.attachments && msg.attachments.length > 0 && (
@@ -1169,11 +1152,6 @@ export function LeftBentoColumn({
                                   <Wrench className="h-3 w-3" aria-hidden="true" />
                                   <span>Self-Healing Trace</span>
                                 </span>
-                                {msg.commandLog.selfHeal.modelBadge && (
-                                  <span className="text-[9.5px] font-normal text-sky-300/90">
-                                    {msg.commandLog.selfHeal.modelBadge}
-                                  </span>
-                                )}
                               </div>
                               <p className="text-rose-200/90">
                                 <span className="font-semibold">Original Error:</span> {msg.commandLog.selfHeal.originalError}

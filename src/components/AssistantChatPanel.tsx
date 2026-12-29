@@ -19,7 +19,6 @@ import type {
   AssistantMessage,
   ChatSession,
   ConnectionStatus,
-  GeminiModelId,
   ImportPreviewData,
   QuickPickOption,
 } from '../types/chat';
@@ -33,8 +32,6 @@ interface AssistantChatPanelProps {
   onNewChat: () => void;
   isThinking: boolean;
   activeToolLabel: string | null;
-  selectedModel: GeminiModelId;
-  onModelChange: (model: GeminiModelId) => void;
   lastTtfbMs: number | null;
   onSendPrompt: (text: string) => void;
   onClearChat: () => void;
@@ -74,8 +71,6 @@ export function AssistantChatPanel({
   onNewChat,
   isThinking,
   activeToolLabel,
-  selectedModel,
-  onModelChange,
   lastTtfbMs,
   onSendPrompt,
   onClearChat,
@@ -171,20 +166,9 @@ export function AssistantChatPanel({
             <span>Lists</span>
           </button>
 
-          <select
-            aria-label="Gemini model"
-            value={selectedModel}
-            disabled={isThinking}
-            onChange={(e) => onModelChange(e.target.value as GeminiModelId)}
-            className="rounded-lg border border-slate-700/80 bg-[#090E1A] px-2.5 py-1.5 text-xs font-medium text-slate-200 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 disabled:opacity-50 cursor-pointer"
-          >
-            <option value="gemini-3.5-flash-lite">
-              gemini-3.5-flash-lite (Fastest)
-            </option>
-            <option value="gemini-helium">
-              gemini-helium (Flash)
-            </option>
-          </select>
+          <span className="rounded-lg border border-slate-700/80 bg-[#090E1A] px-2.5 py-1.5 text-xs font-medium text-slate-300 whitespace-nowrap">
+            Model: Gemini 3.5 Flash-Lite
+          </span>
 
           {messages.length > 0 && (
             <button

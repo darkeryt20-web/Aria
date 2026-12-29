@@ -22,13 +22,7 @@ export type PcStage =
   | 'cancelled'
   | 'error';
 
-export type GeminiModelId =
-  | 'auto'
-  | 'gemini-3.5-flash-lite'
-  | 'gemini-helium'
-  | 'gemini-4-hydrogen'
-  | 'gemini-4-neon'
-  | 'gemini-4-carbon';
+export type GeminiModelId = 'gemini-3.5-flash-lite';
 
 export type QueueItemStatus =
   | 'queued'
@@ -469,7 +463,6 @@ export interface SelfHealAttempt {
   exitCode: number;
   errorSummary?: string;
   fixApplied?: string;
-  modelBadge?: string;
   ok: boolean;
 }
 
@@ -485,21 +478,8 @@ export interface CommandLogDetail {
     fixApplied: string;
     finalResult: string;
     ok: boolean;
-    modelBadge?: string;
     attempts: SelfHealAttempt[];
   };
-}
-
-export interface ModelRouteMeta {
-  tier: string;
-  badgeLabel: string;
-  preferredModel: string;
-  resolvedModel: string;
-  taskType?: string;
-  reason?: string;
-  isAuto?: boolean;
-  escalated?: boolean;
-  usingFreeFallback?: boolean;
 }
 
 export interface ChatImageAttachment {
@@ -536,7 +516,6 @@ export interface ProjectActionCard {
   backupPath?: string | null;
   previewFile?: string | null;
   summary?: string;
-  modelBadge?: string;
 }
 
 export interface PendingConfirmationAction {
@@ -716,7 +695,6 @@ export interface AssistantMessage {
   errorDiagnostic?: ErrorDiagnosticInfo;
   commandLog?: CommandLogDetail;
   pendingConfirmation?: PendingConfirmationAction;
-  modelRoute?: ModelRouteMeta;
   attachments?: ChatImageAttachment[];
   generatedImage?: GeneratedImageCard;
   projectCard?: ProjectActionCard;
@@ -814,10 +792,7 @@ export interface AppProfileSettings {
   lastBootGreetingLine: string;
   lastBootSessionGreeted: string;
   agentPort: number;
-  autoModelRouting?: boolean;
-  manualModelOverride?: GeminiModelId;
   defaultProjectsDir?: string;
-  allowPaidModels?: boolean;
   autoCheckGithubUpdates?: boolean;
   updatedAt: string;
 }

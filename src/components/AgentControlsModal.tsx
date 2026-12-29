@@ -41,7 +41,6 @@ import type {
   DiscordDmEvent,
   DiscordListenerStatus,
   DiscordOnlineUserInspection,
-  GeminiModelId,
   PcHealthMetrics,
   PcLogEntry,
   SkippedTrackEntry,
@@ -59,8 +58,6 @@ interface AgentControlsModalProps {
   errorMessage: string | null;
   onConnect: () => void;
   onDisconnect: () => void;
-  selectedModel: GeminiModelId;
-  onModelChange: (model: GeminiModelId) => void;
   aiConfigured: boolean | null;
   onDownload: () => Promise<void>;
   isDownloading: boolean;
@@ -171,8 +168,6 @@ export function AgentControlsModal({
   errorMessage,
   onConnect,
   onDisconnect,
-  selectedModel,
-  onModelChange,
   aiConfigured,
   onDownload,
   isDownloading,
@@ -472,25 +467,15 @@ export function AgentControlsModal({
                   <div className="flex items-center justify-between text-xs">
                     <span className="inline-flex items-center gap-1.5 font-medium text-slate-300">
                       <Cpu className="h-3.5 w-3.5 text-violet-300" aria-hidden="true" />
-                      <span>Gemini Model</span>
+                      <span>AI Model</span>
                     </span>
                     <span className="text-[11px] text-slate-400">
                       {aiConfigured === false ? 'Key missing' : 'Server Proxy'}
                     </span>
                   </div>
-                  <select
-                    aria-label="Gemini model"
-                    value={selectedModel}
-                    onChange={(e) => onModelChange(e.target.value as GeminiModelId)}
-                    className="w-full rounded-lg border border-white/10 bg-[#080C1A] px-2.5 py-2 text-xs font-medium text-slate-100 focus:border-sky-400 focus:outline-none cursor-pointer"
-                  >
-                    <option value="gemini-3.5-flash-lite">
-                      gemini-3.5-flash-lite (Fastest)
-                    </option>
-                    <option value="gemini-helium">
-                      gemini-helium (Flash)
-                    </option>
-                  </select>
+                  <div className="rounded-lg border border-white/10 bg-[#080C1A] px-2.5 py-2 text-xs font-medium text-slate-200">
+                    Model: Gemini 3.5 Flash-Lite
+                  </div>
                 </div>
 
                 <div className="aria-glass-inner rounded-xl p-3 space-y-1.5">

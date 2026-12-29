@@ -84,8 +84,7 @@ import {
   detectBuildProjectIntent,
   detectImageGenIntent,
   detectInspectProjectIntent,
-  resolveModelRoute,
-} from './utils/modelRouter';
+} from './utils/workspaceIntent';
 import type {
   AgentStartupStatus,
   AppProfileSettings,
@@ -102,7 +101,6 @@ import type {
   DiscordDiagnosticsResult,
   DiscordDmEvent,
   GeneratedImageCard,
-  ModelRouteMeta,
   ProjectActionCard,
   SelfHealAttempt,
   DiscordListenerStatus,
@@ -136,7 +134,7 @@ import type {
 } from './types/chat';
 
 const URL_STORAGE_KEY = 'tunnelbridge_last_url';
-const MODEL_STORAGE_KEY = 'tunnelbridge_ai_model';
+const LOCKED_GEMINI_MODEL: GeminiModelId = 'gemini-3.5-flash-lite';
 const CHATS_STORAGE_KEY = 'tunnelbridge_chats_v1';
 const ACTIVE_CHAT_STORAGE_KEY = 'tunnelbridge_active_chat_v1';
 const USER_NAME_STORAGE_KEY = 'aria_user_name_v1';
@@ -179,10 +177,7 @@ const DEFAULT_PROFILE_SETTINGS: AppProfileSettings = {
   lastBootGreetingLine: '',
   lastBootSessionGreeted: '',
   agentPort: 3001,
-  autoModelRouting: true,
-  manualModelOverride: 'auto',
   defaultProjectsDir: '',
-  allowPaidModels: false,
   autoCheckGithubUpdates: true,
   updatedAt: '',
 };
@@ -321,7 +316,6 @@ interface StreamTurnResult {
   toolCalls: GeminiToolCall[];
   priorSteps: unknown[];
   ttfbMs: number;
-  modelRoute?: ModelRouteMeta;
 }
 
 function generateRequestId(): string {
@@ -792,7 +786,6 @@ async function consumeAiSseStream(
     let toolCalls: GeminiToolCall[] = [];
     let priorSteps: unknown[] = [];
     let ttfbMs = 0;
-    let modelRoute: ModelRouteMeta | undefined;
 
     while (true) {
       const { done, value } = await reader.read();
@@ -810,9 +803,7 @@ async function consumeAiSseStream(
         }
         if (!dataStr) continue;
         const parsed = JSON.parse(dataStr) as Record<string, unknown>;
-        if (eventName === 'model_route') {
-          modelRoute = parsed as unknown as ModelRouteMeta;
-        } else if (eventName === 'delta' && typeof parsed.text === 'string') {
+        if (eventName === 'delta' && typeof parsed.text === 'string') {
           if (!ttfbMs) ttfbMs = Math.max(1, Math.round(performance.now() - startedAt));
           fullText += parsed.text;
           onTextDelta(parsed.text, ttfbMs);
@@ -842,7 +833,7 @@ async function consumeAiSseStream(
       }
     }
     if (!ttfbMs) ttfbMs = Math.max(1, Math.round(performance.now() - startedAt));
-    return { text: fullText, toolCalls, priorSteps, ttfbMs, modelRoute };
+    return { text: fullText, toolCalls, priorSteps, ttfbMs };
   };
 
   // Path 1: Electron Desktop IPC (`window.ariaDesktop.chat`) — CORS-free local Gemini / health-checked agent
@@ -1211,17 +1202,6 @@ export default function App() {
     } catch {
       return '';
     }
-  });
-  const [selectedModel, setSelectedModel] = useState<GeminiModelId>(() => {
-    try {
-      const saved = localStorage.getItem(MODEL_STORAGE_KEY);
-      if (saved === 'gemini-helium' || saved === 'gemini-3.5-flash-lite') {
-        return saved;
-      }
-    } catch {
-      // Ignore storage errors
-    }
-    return 'gemini-3.5-flash-lite';
   });
 
   const initialChats = useMemo(() => loadInitialChats(), []);
@@ -2644,15 +2624,6 @@ export default function App() {
       }
     };
   }, [chatSessions, isLocalPcAudioHost, localBackendReady, resolveServerApiUrl]);
-
-  const handleModelChange = useCallback((model: GeminiModelId) => {
-    setSelectedModel(model);
-    try {
-      localStorage.setItem(MODEL_STORAGE_KEY, model);
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
 
   const cleanupSocket = useCallback(() => {
     if (socketRef.current) {
@@ -4189,15 +4160,6 @@ export default function App() {
       opts?: { voiceFix?: VoiceFixMetadata; attachments?: ChatImageAttachment[] },
     ) => {
       const attachments = opts?.attachments && opts.attachments.length > 0 ? opts.attachments : undefined;
-      const initialRoute = resolveModelRoute({
-        prompt: promptText,
-        hasImages: Boolean(attachments && attachments.length > 0),
-        override:
-          profileSettingsRef.current.autoModelRouting === false
-            ? String(profileSettingsRef.current.manualModelOverride || selectedModel)
-            : 'auto',
-        allowPaidModels: false,
-      });
 
       const userMsg: AssistantMessage = {
         id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -4230,7 +4192,6 @@ export default function App() {
         importPreview?: ImportPreviewData,
         speakBubble = false,
         extra?: {
-          modelRoute?: ModelRouteMeta;
           generatedImage?: GeneratedImageCard;
           projectCard?: ProjectActionCard;
           commandLog?: CommandLogDetail;
@@ -4251,17 +4212,6 @@ export default function App() {
                 toolTraces,
                 quickPicks,
                 importPreview,
-                modelRoute: extra?.modelRoute ?? {
-                  tier: initialRoute.tier,
-                  badgeLabel: initialRoute.badgeLabel,
-                  preferredModel: initialRoute.preferredModel,
-                  resolvedModel: initialRoute.resolvedModel,
-                  taskType: initialRoute.taskType,
-                  reason: initialRoute.reason,
-                  isAuto: initialRoute.isAuto,
-                  escalated: initialRoute.escalated,
-                  usingFreeFallback: initialRoute.usingFreeFallback,
-                },
                 generatedImage: extra?.generatedImage,
                 projectCard: extra?.projectCard,
                 commandLog: extra?.commandLog,
@@ -4278,7 +4228,6 @@ export default function App() {
                   toolTraces: toolTraces ?? m.toolTraces,
                   quickPicks: quickPicks ?? m.quickPicks,
                   importPreview: importPreview ?? m.importPreview,
-                  modelRoute: extra?.modelRoute ?? m.modelRoute,
                   generatedImage: extra?.generatedImage ?? m.generatedImage,
                   projectCard: extra?.projectCard ?? m.projectCard,
                   commandLog: extra?.commandLog ?? m.commandLog,
@@ -4298,7 +4247,7 @@ export default function App() {
           setIsThinking(true);
           setActiveToolLabel('Checking image generation model...');
           try {
-            const resp = await fetch('/api/images/generate', {
+            const resp = await fetch(resolveServerApiUrl('/api/images/generate'), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -4355,13 +4304,8 @@ export default function App() {
         // 0B. Local Project Inspector / Error Fixer / Upgrader intent
         const inspectIntent = detectInspectProjectIntent(promptText);
         if (inspectIntent.isInspect && inspectIntent.targetPath) {
-          const inspectRoute = resolveModelRoute({
-            prompt: promptText,
-            isProjectInspect: true,
-            allowPaidModels: false,
-          });
           setIsThinking(true);
-          setActiveToolLabel(`Scanning ${inspectIntent.targetPath} (${inspectRoute.badgeLabel})...`);
+          setActiveToolLabel(`Scanning ${inspectIntent.targetPath}...`);
           try {
             const checkRes = await callPcControlApi<{
               ok?: boolean;
@@ -4381,8 +4325,8 @@ export default function App() {
               return;
             }
 
-            setActiveToolLabel(`Analyzing & ${inspectIntent.mode === 'upgrade' ? 'upgrading' : 'fixing'} (${inspectRoute.badgeLabel})...`);
-            const aiResp = await fetch('/api/ai/inspect-fix-project', {
+            setActiveToolLabel(`Analyzing & ${inspectIntent.mode === 'upgrade' ? 'upgrading' : 'fixing'}...`);
+            const aiResp = await fetch(resolveServerApiUrl('/api/ai/inspect-fix-project'), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -4400,7 +4344,6 @@ export default function App() {
               errorsFixed?: string[];
               upgradesApplied?: string[];
               changes?: Array<{ path: string; content: string }>;
-              modelRoute?: ModelRouteMeta;
               error?: string;
             };
             if (!aiData.ok) {
@@ -4445,7 +4388,6 @@ export default function App() {
               undefined,
               false,
               {
-                modelRoute: aiData.modelRoute,
                 projectCard: {
                   kind: inspectIntent.mode,
                   projectName: checkRes.projectName || 'Project',
@@ -4456,7 +4398,6 @@ export default function App() {
                   upgradesApplied: aiData.upgradesApplied,
                   backupPath,
                   summary: aiData.summary,
-                  modelBadge: aiData.modelRoute?.badgeLabel,
                 },
               },
             );
@@ -4470,28 +4411,15 @@ export default function App() {
         // 0C. Code & Website Builder intent
         const buildIntent = detectBuildProjectIntent(promptText);
         if (buildIntent.isBuild) {
-          const buildRoute = resolveModelRoute({
-            prompt: promptText,
-            isCodeBuild: true,
-            override:
-              profileSettingsRef.current.autoModelRouting === false
-                ? String(profileSettingsRef.current.manualModelOverride || 'auto')
-                : 'auto',
-            allowPaidModels: false,
-          });
           setIsThinking(true);
-          setActiveToolLabel(`Building project files (${buildRoute.badgeLabel})...`);
+          setActiveToolLabel('Building project files...');
           try {
-            const aiResp = await fetch('/api/ai/build-project', {
+            const aiResp = await fetch(resolveServerApiUrl('/api/ai/build-project'), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                 prompt: promptText,
                 requestedPath: buildIntent.targetPath,
-                override:
-                  profileSettingsRef.current.autoModelRouting === false
-                    ? profileSettingsRef.current.manualModelOverride
-                    : 'auto',
               }),
             });
             const aiData = (await aiResp.json().catch(() => ({}))) as {
@@ -4500,7 +4428,6 @@ export default function App() {
               summary?: string;
               installDeps?: boolean;
               files?: Array<{ path: string; content: string }>;
-              modelRoute?: ModelRouteMeta;
               error?: string;
             };
             if (!aiData.ok || !Array.isArray(aiData.files) || aiData.files.length === 0) {
@@ -4527,13 +4454,6 @@ export default function App() {
             if (!writeRes || !writeRes.ok) {
               upsertAssistantBubble(
                 `${aiData.summary || 'Generated project files,'} though writing them to disk needs your local PC agent running (${writeRes?.message || 'agent offline'}).`,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                undefined,
-                false,
-                { modelRoute: aiData.modelRoute },
               );
               return;
             }
@@ -4565,7 +4485,6 @@ export default function App() {
               undefined,
               false,
               {
-                modelRoute: aiData.modelRoute,
                 projectCard: {
                   kind: 'build',
                   projectName: writeRes.projectName || aiData.projectName || 'Project',
@@ -4574,7 +4493,6 @@ export default function App() {
                   installedDeps,
                   previewFile: writeRes.previewFile || null,
                   summary: aiData.summary,
-                  modelBadge: aiData.modelRoute?.badgeLabel,
                 },
               },
             );
@@ -5417,10 +5335,10 @@ export default function App() {
         }
       }
 
-      // 2. Gemini AI Stream with compact Cross-Chat Memory Context Packet & Auto Model Router
+      // 2. Gemini AI Stream with compact Cross-Chat Memory Context Packet (Gemini 3.5 Flash-Lite)
       setIsThinking(true);
       setPipelineStage('ai');
-      setActiveToolLabel(`Routing via ${initialRoute.badgeLabel}...`);
+      setActiveToolLabel('Thinking with Gemini 3.5 Flash-Lite...');
 
       const memoryContext = buildMemoryContextPacket(
         miniDbRef.current,
@@ -5452,16 +5370,11 @@ export default function App() {
       };
 
       let streamBubbleCreated = false;
-      const useAutoRouting = profileSettingsRef.current.autoModelRouting !== false;
-      const effectiveModelParam = useAutoRouting
-        ? 'auto'
-        : String(profileSettingsRef.current.manualModelOverride || selectedModel);
 
       try {
         let turnResult = await consumeAiSseStream(
           {
-            model: effectiveModelParam,
-            autoModelRouting: useAutoRouting,
+            model: LOCKED_GEMINI_MODEL,
             message: promptText,
             history: recentHistory,
             pcContext,
@@ -5504,14 +5417,6 @@ export default function App() {
         );
 
         setLastTtfbMs(turnResult.ttfbMs);
-        if (turnResult.modelRoute) {
-          const routedMeta = turnResult.modelRoute;
-          setActiveMessages((prev) =>
-            prev.map((m) =>
-              m.id === streamMsgId ? { ...m, modelRoute: routedMeta } : m,
-            ),
-          );
-        }
 
         if (turnResult.toolCalls.length > 0) {
           // A. Handle immediate play_tracks / legacy play/queue calls
@@ -6150,7 +6055,7 @@ export default function App() {
           let followUpText = '';
           turnResult = await consumeAiSseStream(
             {
-              model: selectedModel,
+              model: LOCKED_GEMINI_MODEL,
               message: promptText,
               history: recentHistory,
               priorSteps: turnResult.priorSteps,
@@ -6330,7 +6235,6 @@ export default function App() {
     },
     [
       messages,
-      selectedModel,
       status,
       pcState,
       activeChatId,
@@ -6344,6 +6248,7 @@ export default function App() {
       resolveAiEndpointCandidates,
       resolveAiCandidateBases,
       resolveWebBridgeBase,
+      resolveServerApiUrl,
     ],
   );
 
@@ -6876,11 +6781,10 @@ export default function App() {
       ];
       let current = first;
       let lastFixSummary = 'No automatic fix applied.';
-      let lastModelBadge = '';
 
       for (let retry = 1; retry <= 2; retry += 1) {
         try {
-          const healResp = await fetch('/api/ai/heal-command', {
+          const healResp = await fetch(resolveServerApiUrl('/api/ai/heal-command'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -6900,10 +6804,8 @@ export default function App() {
             rootCause?: string;
             fixSummary?: string;
             fixedCommand?: string;
-            modelRoute?: ModelRouteMeta;
           };
           if (!heal.ok || !heal.canRetry || !heal.fixedCommand?.trim()) break;
-          lastModelBadge = heal.modelRoute?.badgeLabel || '';
           lastFixSummary = heal.fixSummary || heal.rootCause || 'Adjusted command';
           if (heal.risky) {
             return {
@@ -6922,7 +6824,6 @@ export default function App() {
                   fixApplied: `${lastFixSummary} (awaiting confirmation)`,
                   finalResult: 'Paused for safety confirmation',
                   ok: false,
-                  modelBadge: lastModelBadge,
                   attempts,
                 },
               },
@@ -6940,7 +6841,6 @@ export default function App() {
             command: heal.fixedCommand.trim(),
             exitCode: typeof retryRes.exitCode === 'number' ? retryRes.exitCode : 1,
             fixApplied: lastFixSummary,
-            modelBadge: lastModelBadge,
             errorSummary: retryRes.ok ? undefined : String(retryRes.stderr || retryRes.message || '').slice(0, 200),
             ok: Boolean(retryRes.ok),
           });
@@ -6971,14 +6871,13 @@ export default function App() {
                   fixApplied: lastFixSummary,
                   finalResult: finalOk ? 'Succeeded after self-heal' : `Failed (exit ${current.exitCode})`,
                   ok: finalOk,
-                  modelBadge: lastModelBadge,
                   attempts,
                 },
               }
             : undefined,
       };
     },
-    [callPcControlApi],
+    [callPcControlApi, resolveServerApiUrl],
   );
 
   const handlePcPowerStatus = useCallback(async (): Promise<{
@@ -8465,8 +8364,6 @@ export default function App() {
           autoReconnectNote={autoReconnectNote}
           onConnect={(url) => handleConnect(url)}
           onDisconnect={handleDisconnect}
-          selectedModel={selectedModel}
-          onModelChange={handleModelChange}
           aiConfigured={aiConfigured}
           isDesktopLocalMode={isLocalPcAudioHost}
           localAiStatus={localAiStatus}
@@ -8517,7 +8414,7 @@ export default function App() {
               const testResp = await fetch(resolveServerApiUrl('/api/local-ai/test'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ model: selectedModel }),
+                body: JSON.stringify({ model: LOCKED_GEMINI_MODEL }),
               });
               const testData = (await testResp.json().catch(() => ({}))) as {
                 ok?: boolean;
@@ -8530,7 +8427,7 @@ export default function App() {
                 setLocalAiNotice({ kind: 'error', text: errMsg });
                 showAgentToast('error', errMsg);
               } else {
-                const okMsg = `Local AI ready (${testData.model || selectedModel}, ${testData.latencyMs || 0}ms)`;
+                const okMsg = `Local AI ready (${testData.model || LOCKED_GEMINI_MODEL}, ${testData.latencyMs || 0}ms)`;
                 setLocalAiNotice({ kind: 'success', text: okMsg });
                 showAgentToast('success', okMsg);
                 void refreshLocalAiStatus();

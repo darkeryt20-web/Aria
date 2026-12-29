@@ -10,20 +10,13 @@ import {
   pushReleaseToGithub,
   type GithubPushScope,
 } from './server/githubSync.ts';
-import { resolveModelRoute } from './src/utils/modelRouter.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const localStore = new ServerLocalStore(__dirname);
 
-const ALLOWED_MODELS = new Set([
-  'auto',
-  'gemini-3.5-flash-lite',
-  'gemini-helium',
-  'gemini-4-hydrogen',
-]);
-const DEFAULT_MODEL = 'gemini-helium';
+const LOCKED_MODEL = 'gemini-3.5-flash-lite';
 
 const SYSTEM_INSTRUCTION = `You are Aria, a fast private personal PC music assistant. Understand English and Singlish (e.g., "Mata Loku Sithuwili song eka ahanna oni" -> "Loku Sithuwili").
 Always inspect the Memory Context packet (lastPlayedTrack, currentQueue, recentLists across chats, matchedAliases) before choosing tools.
@@ -759,12 +752,8 @@ async function startServer() {
       toolResults?: ToolResultPayload[];
       pcContext?: PcContextPayload;
       images?: Array<{ name?: string; mimeType?: string; dataBase64?: string }>;
-      autoModelRouting?: boolean;
-      escalationStep?: number;
-      isSubtask?: boolean;
     };
 
-    const userSettingsForRoute = localStore.getSettings();
     const validImages = Array.isArray(body.images)
       ? body.images
           .filter(
@@ -778,29 +767,7 @@ async function startServer() {
       : [];
 
     const message = typeof body.message === 'string' ? body.message.trim() : '';
-    const useAuto = body.autoModelRouting !== false && userSettingsForRoute.autoModelRouting !== false;
-    const requestedOverride = !useAuto
-      ? String(body.model || userSettingsForRoute.manualModelOverride || DEFAULT_MODEL)
-      : body.model && body.model !== 'auto'
-        ? String(body.model)
-        : String(userSettingsForRoute.manualModelOverride || 'auto');
-
-    const routeDecision = resolveModelRoute({
-      prompt: message,
-      hasImages: validImages.length > 0,
-      isSubtask: Boolean(body.isSubtask),
-      override: useAuto ? 'auto' : requestedOverride,
-      allowPaidModels: false,
-      escalationStep: Number(body.escalationStep) || 0,
-    });
-
-    const selectedModel = ALLOWED_MODELS.has(routeDecision.resolvedModel)
-      ? routeDecision.resolvedModel
-      : DEFAULT_MODEL;
-    const safeThinkingLevel =
-      selectedModel === 'gemini-4-hydrogen' && routeDecision.thinkingLevel === 'minimal'
-        ? 'low'
-        : routeDecision.thinkingLevel;
+    const selectedModel = LOCKED_MODEL;
 
     const recentHistory = Array.isArray(body.history)
       ? body.history
@@ -921,18 +888,6 @@ async function startServer() {
       }
     }
 
-    writeSseEvent(res, 'model_route', {
-      tier: routeDecision.tier,
-      badgeLabel: routeDecision.badgeLabel,
-      preferredModel: routeDecision.preferredModel,
-      resolvedModel: selectedModel,
-      taskType: routeDecision.taskType,
-      reason: routeDecision.reason,
-      isAuto: routeDecision.isAuto,
-      escalated: routeDecision.escalated,
-      usingFreeFallback: routeDecision.usingFreeFallback,
-    });
-
     try {
       const stream = await ai.interactions.create({
         model: selectedModel,
@@ -941,7 +896,7 @@ async function startServer() {
         tools: AI_TOOLS,
         stream: true,
         store: false,
-        generation_config: { thinking_level: safeThinkingLevel },
+        generation_config: { thinking_level: 'minimal' },
       });
 
       const stepBuffers = new Map<
@@ -1076,20 +1031,13 @@ async function startServer() {
     const body = (req.body && typeof req.body === 'object' ? req.body : {}) as {
       prompt?: string;
       requestedPath?: string | null;
-      override?: string;
     };
     const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
     if (!prompt) {
       res.status(400).json({ ok: false, error: 'Provide a project prompt.' });
       return;
     }
-    const route = resolveModelRoute({
-      prompt,
-      isCodeBuild: true,
-      override: body.override || 'auto',
-      allowPaidModels: false,
-    });
-    const model = ALLOWED_MODELS.has(route.resolvedModel) ? route.resolvedModel : 'gemini-helium';
+    const model = LOCKED_MODEL;
 
     try {
       const interaction = await ai.interactions.create({
@@ -1097,7 +1045,7 @@ async function startServer() {
         system_instruction:
           'You are Aria, an expert software builder. Return ONLY clean, complete, runnable project files in the requested JSON schema. Keep file paths relative (never absolute, never use ..). Make websites visually stunning, responsive, and zero-dependency unless the user asks for React/Node/Python.',
         input: `Build this project: ${prompt}${body.requestedPath ? `\nTarget folder: ${body.requestedPath}` : ''}`,
-        generation_config: { thinking_level: route.thinkingLevel },
+        generation_config: { thinking_level: 'minimal' },
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -1128,20 +1076,11 @@ async function startServer() {
       const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
       res.json({
         ok: true,
+        model,
         projectName: String(parsed.projectName || 'aria-project'),
         summary: String(parsed.summary || 'Project files generated.'),
         installDeps: Boolean(parsed.installDeps),
         files: Array.isArray(parsed.files) ? parsed.files : [],
-        modelRoute: {
-          tier: route.tier,
-          badgeLabel: route.badgeLabel,
-          preferredModel: route.preferredModel,
-          resolvedModel: model,
-          taskType: route.taskType,
-          reason: route.reason,
-          isAuto: route.isAuto,
-          usingFreeFallback: route.usingFreeFallback,
-        },
       });
     } catch (err) {
       res.status(502).json({ ok: false, error: formatErrorMessage(err) });
@@ -1163,14 +1102,7 @@ async function startServer() {
       attempt?: number;
     };
     const command = String(body.command || '').trim();
-    const attempt = Math.max(1, Math.min(3, Number(body.attempt) || 1));
-    const route = resolveModelRoute({
-      prompt: `Heal failed command: ${command}\n${body.stderr || ''}`,
-      isCommandHeal: true,
-      allowPaidModels: false,
-      escalationStep: attempt >= 2 ? 1 : 0,
-    });
-    const model = ALLOWED_MODELS.has(route.resolvedModel) ? route.resolvedModel : 'gemini-helium';
+    const model = LOCKED_MODEL;
 
     try {
       const interaction = await ai.interactions.create({
@@ -1178,7 +1110,7 @@ async function startServer() {
         system_instruction:
           'You are Aria, a safe self-healing command runner. Diagnose the command error and propose ONE corrected command or fix. Mark risky=true if the fix deletes files, modifies the registry, changes permissions, or runs destructive/remote code.',
         input: `Shell: ${body.shell || 'powershell'}\nCommand: ${command}\nExit code: ${body.exitCode ?? 1}\nSTDOUT:\n${String(body.stdout || '').slice(0, 2500)}\nSTDERR:\n${String(body.stderr || '').slice(0, 2500)}`,
-        generation_config: { thinking_level: route.thinkingLevel },
+        generation_config: { thinking_level: 'minimal' },
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -1201,17 +1133,8 @@ async function startServer() {
       const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
       res.json({
         ok: true,
+        model,
         ...parsed,
-        modelRoute: {
-          tier: route.tier,
-          badgeLabel: route.badgeLabel,
-          preferredModel: route.preferredModel,
-          resolvedModel: model,
-          taskType: route.taskType,
-          reason: route.reason,
-          escalated: route.escalated,
-          usingFreeFallback: route.usingFreeFallback,
-        },
       });
     } catch (err) {
       res.status(502).json({ ok: false, error: formatErrorMessage(err) });
@@ -1233,12 +1156,7 @@ async function startServer() {
       userPrompt?: string;
     };
     const mode = body.mode === 'upgrade' ? 'upgrade' : body.mode === 'inspect' ? 'inspect' : 'fix';
-    const route = resolveModelRoute({
-      prompt: `${mode} project ${body.projectName || ''}: ${body.userPrompt || ''}`,
-      isProjectInspect: true,
-      allowPaidModels: false,
-    });
-    const model = ALLOWED_MODELS.has(route.resolvedModel) ? route.resolvedModel : 'gemini-helium';
+    const model = LOCKED_MODEL;
     const fileContext = (Array.isArray(body.files) ? body.files : [])
       .slice(0, 28)
       .map((f) => `--- FILE: ${f.path} ---\n${String(f.content || '').slice(0, 5000)}`)
@@ -1250,7 +1168,7 @@ async function startServer() {
         system_instruction:
           'You are Aria, a senior software engineer repairing and upgrading local projects. Return ONLY exact, complete replacement file contents for files you modify (relative paths only, never ..). For mode="inspect", leave changes empty and summarize findings clearly.',
         input: `Mode: ${mode}\nProject: ${body.projectName || 'unknown'}\nUser request: ${body.userPrompt || mode}\nTree: ${(body.tree || []).slice(0, 80).join(', ')}\nCheck Errors:\n${(body.errors || []).join('\n') || 'None reported'}\n\nFiles:\n${fileContext}`,
-        generation_config: { thinking_level: route.thinkingLevel },
+        generation_config: { thinking_level: 'minimal' },
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -1281,20 +1199,11 @@ async function startServer() {
       const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
       res.json({
         ok: true,
+        model,
         summary: String(parsed.summary || 'Inspection complete.'),
         errorsFixed: Array.isArray(parsed.errorsFixed) ? parsed.errorsFixed : [],
         upgradesApplied: Array.isArray(parsed.upgradesApplied) ? parsed.upgradesApplied : [],
         changes: Array.isArray(parsed.changes) ? parsed.changes : [],
-        modelRoute: {
-          tier: route.tier,
-          badgeLabel: route.badgeLabel,
-          preferredModel: route.preferredModel,
-          resolvedModel: model,
-          taskType: route.taskType,
-          reason: route.reason,
-          isAuto: route.isAuto,
-          usingFreeFallback: route.usingFreeFallback,
-        },
       });
     } catch (err) {
       res.status(502).json({ ok: false, error: formatErrorMessage(err) });
